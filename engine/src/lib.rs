@@ -226,12 +226,15 @@ fn generate(root: &Path, out: &Path, report: &Report, emit: &mut impl FnMut(&str
     }
     write(out, "src-tauri/src/lib.rs", rust)?;
     write(out, "src-tauri/capabilities/default.json", "{\"identifier\":\"default\",\"windows\":[\"main\"],\"permissions\":[\"core:default\"]}")?;
+    write(out, ".github/workflows/build-windows.yml", include_str!("../templates/build-windows.yml"))?;
+    write(out, ".gitignore", "node_modules/\ndist/\nsrc-tauri/target/\nsrc-tauri/gen/\n")?;
     write(out, "src-tauri/icons/icon.png", include_bytes!("../../src-tauri/icons/icon.png"))?;
     write(out, "src-tauri/icons/icon.ico", include_bytes!("../../src-tauri/icons/icon.ico"))?;
     let mut text = format!("# Migration report\n\nSource: {}\n\nFrontend: {}\n\n## Review required\n\n", report.name, report.framework);
     if bridge.is_some() { text.push_str("- A simple constant IPC bridge was migrated to Tauri commands. Verify its behavior.\n"); }
     for warning in &report.warnings { text.push_str(&format!("- {warning}\n")); }
     text.push_str("\nRun npm install, then npm run tauri dev. Port Electron APIs before relying on this app.\n");
+    text.push_str("\n## Windows builds\n\nCommit this project to a GitHub repository and run Actions → Build Windows executable. The workflow uploads the portable executable and installers as artifacts. Review and port Electron APIs before relying on the build.\n");
     write(out, "MIGRATION.md", text)?;
     Ok(())
 }
@@ -279,6 +282,18 @@ mod tests {
         assert!(convert(&root, |_| {}).is_err());
         fs::remove_dir_all(root.parent().unwrap()).unwrap();
     }
+    #[test]
+    fn includes_windows_build_workflow() {
+        let root = fixture();
+        let out = convert(&root, |_| {}).unwrap();
+        let workflow = fs::read_to_string(out.join(".github/workflows/build-windows.yml")).unwrap();
+        assert!(workflow.contains("npm run tauri build"));
+        assert!(workflow.contains("node-version: 24"));
+        assert!(workflow.contains("etr-generated.exe"));
+        assert!(out.join(".gitignore").is_file());
+        fs::remove_dir_all(root.parent().unwrap()).unwrap();
+    }
+
     #[test]
     fn migrates_simple_constant_bridge() {
         let root = fixture();

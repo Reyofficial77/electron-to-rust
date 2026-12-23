@@ -23,3 +23,7 @@ The first implementation supports static HTML and Vite-style frontends. Electron
 ## Automatic mappings
 
 Literal BrowserWindow width, height and title settings are copied when recognized. A single preload bridge with zero-argument methods calling literal IPC channels can be migrated when every handler returns a simple constant. Other handlers and system integrations require manual work. The scanner uses conservative text patterns, so review generated behavior.
+
+## Generated Windows workflow
+
+Each conversion includes a GitHub Actions workflow that builds the generated Tauri application on Windows using Node.js 24 and stable Rust. It uploads the portable executable and installers as workflow artifacts.
