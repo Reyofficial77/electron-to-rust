@@ -4,7 +4,7 @@ A Tauri 2 desktop tool that scans an Electron project and generates a sibling `{
 
 ## Development
 
-Install Node.js 22, Rust stable and the platform prerequisites listed in the [Tauri guide](https://v2.tauri.app/start/prerequisites/).
+Install Node.js 24, Rust stable and the platform prerequisites listed in the [Tauri guide](https://v2.tauri.app/start/prerequisites/).
 
 ```sh
 npm install
