@@ -1,4 +1,5 @@
 pub mod source_url;
+pub mod config_assistant;
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::{fs, path::{Path, PathBuf}};
@@ -17,6 +18,7 @@ pub struct Report {
     pub framework: String,
     pub warnings: Vec<String>,
     pub features: Vec<String>,
+    pub adjustments: Vec<String>,
     pub window: WindowSettings,
 }
 
@@ -109,7 +111,7 @@ pub fn analyze(root: &Path) -> Result<Report, String> {
         warnings.push("Electron-specific dependencies may need replacements.".into());
     }
     warnings.push("Review copied frontend imports and build configuration before building.".into());
-    Ok(Report { name, files: files.len(), framework, warnings, features, window: window.unwrap_or_default() })
+    Ok(Report { name, files: files.len(), framework, warnings, features, adjustments: config_assistant::plan(root).notes, window: window.unwrap_or_default() })
 }
 fn slug(name: &str) -> String {
     let s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
@@ -194,7 +196,7 @@ fn generate(root: &Path, out: &Path, report: &Report, emit: &mut impl FnMut(&str
     obj.insert("private".into(), json!(true));
     obj.remove("main");
     obj.remove("build");
-    obj.insert("scripts".into(), json!({"dev":"vite --host 127.0.0.1 --port 5173 --strictPort","build":"vite build","tauri":"tauri"}));
+    obj.insert("scripts".into(), json!({"dev":"vite --config vite.tauri.config.mjs","build":"vite build --config vite.tauri.config.mjs","tauri":"tauri"}));
     if !obj.get("devDependencies").map(Value::is_object).unwrap_or(false) { obj.insert("devDependencies".into(), json!({})); }
     let dev = obj.get_mut("devDependencies").unwrap().as_object_mut().unwrap();
     dev.entry("vite").or_insert(json!("^6.0.0"));
@@ -231,8 +233,9 @@ fn generate(root: &Path, out: &Path, report: &Report, emit: &mut impl FnMut(&str
     }
     write_logged!(out, "src-tauri/src/lib.rs", rust)?;
     write_logged!(out, "src-tauri/capabilities/default.json", "{\"identifier\":\"default\",\"windows\":[\"main\"],\"permissions\":[\"core:default\"]}")?;
+    write_logged!(out, "vite.tauri.config.mjs", config_assistant::vite_config(root))?;
     write_logged!(out, ".github/workflows/build-windows.yml", include_str!("../templates/build-windows.yml"))?;
-    write_logged!(out, ".gitignore", "node_modules/\ndist/\nsrc-tauri/target/\nsrc-tauri/gen/\n")?;
+    write_logged!(out, ".gitignore", "node_modules/\ndist/\nsrc-tauri/target/\nsrc-tauri/gen/\n!/.github/\n!/.github/workflows/\n!/.github/workflows/**\n")?;
     write_logged!(out, "src-tauri/icons/icon.png", include_bytes!("../../src-tauri/icons/icon.png"))?;
     write_logged!(out, "src-tauri/icons/icon.ico", include_bytes!("../../src-tauri/icons/icon.ico"))?;
     let mut text = format!("# Migration report\n\nSource: {}\n\nFrontend: {}\n\n## Review required\n\n", report.name, report.framework);
@@ -240,6 +243,7 @@ fn generate(root: &Path, out: &Path, report: &Report, emit: &mut impl FnMut(&str
     for warning in &report.warnings { text.push_str(&format!("- {warning}\n")); }
     text.push_str("\nRun npm install, then npm run tauri dev. Port Electron APIs before relying on this app.\n");
     text.push_str("\n## Windows builds\n\nCommit this project to a GitHub repository and run Actions → Build Windows executable. The workflow uploads the portable executable and installers as artifacts. Review and port Electron APIs before relying on the build.\n");
+    text.push_str("\nThe generated Vite configuration skips Electron plugins. Port renderer-specific aliases, environment definitions and plugins from the original Vite configuration as needed.\n");
     write_logged!(out, "MIGRATION.md", text)?;
     Ok(())
 }
@@ -293,7 +297,7 @@ mod tests {
         let workflow = fs::read_to_string(out.join(".github/workflows/build-windows.yml")).unwrap();
         assert!(workflow.contains("npm run tauri build"));
         assert!(workflow.contains("node-version: 24"));
-        assert!(workflow.contains("etr-generated.exe"));
+        assert!(workflow.contains("artifacts/portable.exe"));
         assert!(out.join(".gitignore").is_file());
         fs::remove_dir_all(root.parent().unwrap()).unwrap();
     }

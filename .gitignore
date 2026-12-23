@@ -9,3 +9,7 @@ fixtures/*-etr/
 
 .etr-test-*
 .etr-frontend-*
+
+!/.github/
+!/.github/workflows/
+!/.github/workflows/**

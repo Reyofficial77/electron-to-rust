@@ -1,11 +1,12 @@
-import React, { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open } from '@tauri-apps/plugin-dialog';
+import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import './style.css';
 
-type Report = { name: string; files: number; framework: string; warnings: string[]; features: string[] };
+type Report = { name: string; files: number; framework: string; warnings: string[]; features: string[]; adjustments: string[] };
 type IconName = 'folder' | 'link' | 'terminal' | 'arrow' | 'check' | 'alert' | 'chevron' | 'layers' | 'sun' | 'moon' | 'system';
 const icons: Record<IconName, ReactNode> = {
   folder: <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>,
@@ -68,6 +69,26 @@ function App() {
   const [result, setResult] = useState('');
   const [error, setError] = useState('');
   const busy = Boolean(activity);
+  const [dragging, setDragging] = useState(false);
+  const dropHandler = useRef<(paths: string[]) => void>(() => {});
+  dropHandler.current = paths => {
+    if (busy) return;
+    if (paths.length !== 1) { setError('Drop one project folder at a time.'); return; }
+    setMode('folder'); reset();
+    void analyze(paths[0]).catch(fail).finally(() => setActivity(''));
+  };
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    try {
+      void getCurrentWebviewWindow().onDragDropEvent(({ payload }) => {
+        if (payload.type === 'enter' || payload.type === 'over') setDragging(true);
+        if (payload.type === 'leave') setDragging(false);
+        if (payload.type === 'drop') { setDragging(false); dropHandler.current(payload.paths); }
+      }).then(stop => { if (disposed) stop(); else unlisten = stop; }).catch(() => {});
+    } catch { /* Desktop window required. */ }
+    return () => { disposed = true; unlisten?.(); };
+  }, []);
   function log(message: string) { setLogs(old => [...old.slice(-1999), message]); }
   function fail(e: unknown) { const detail = String(e); setError(explainError(detail)); log('Error: ' + detail); }
   function reset() { setReport(null); setPath(''); setResult(''); setError(''); setLogs([]); }
@@ -127,10 +148,11 @@ function App() {
             <Icon name={value === 'light' ? 'sun' : value === 'dark' ? 'moon' : 'system'} size={16}/>{value[0].toUpperCase() + value.slice(1)}
           </button>)}
         </div>
-        <span className="version"><span className="status-dot"/> Tauri 2</span>
+
       </div>
     </header>
     <main className="workspace">
+      {dragging && !busy && <div className="drop-overlay" role="status"><Icon name="folder" size={32}/><strong>Drop your project folder</strong><span>Release to analyze the project</span></div>}
       <div className="intro enter">
         <div className="eyebrow"><span className="eyebrow-line"/> CONVERSION WORKSPACE</div>
         <h1>Convert Electron projects</h1>
@@ -150,7 +172,7 @@ function App() {
         {mode === 'folder' ? <div className="source-box">
           <div className="source-icon"><Icon name="folder" size={25}/></div>
           <h3>Select a project folder</h3>
-          <p>Choose the folder containing your package.json.</p>
+          <p>Drop a folder here or browse for the folder containing package.json.</p>
           <button className="primary" disabled={busy} onClick={select}>Browse folders <Icon name="arrow" size={17}/></button>
         </div> : <div className="url-box">
           <label htmlFor="source-url">Public repository HTTPS URL</label>
@@ -164,6 +186,7 @@ function App() {
       {report && <section className="panel enter">
         <div className="panel-heading"><div><h2>Compatibility report</h2><p>Review the findings before starting conversion.</p></div></div>
         <div className="stats"><span>{report.name}</span><span>{report.framework}</span><span>{report.files} files</span></div>
+        {report.adjustments.length > 0 && <div className="adjustments"><h3>Local configuration assistant</h3><ul className="warnings">{report.adjustments.map((a, i) => <li key={i}>{a}</li>)}</ul></div>}
         {report.features.length > 0 && <p>Detected features: {report.features.join(', ')}</p>}
         {report.warnings.length > 0 && <ul className="warnings">{report.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
         <button className="primary" disabled={busy} onClick={start}>Start conversion <Icon name="arrow" size={17}/></button>

@@ -47,6 +47,8 @@ jobs:
         run: npm run build --prefix fixtures/basic-etr
       - name: Check generated Rust project
         run: cargo check --manifest-path fixtures/basic-etr/src-tauri/Cargo.toml
+      - name: Build generated Windows executable
+        run: npm run tauri --prefix fixtures/basic-etr -- build --no-bundle
       - name: Build Windows application
         run: npm run tauri build
       - name: Smoke test desktop startup
