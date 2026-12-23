@@ -1,6 +1,6 @@
 # Electron to Tauri Converter
 
-<img src="assets/logo.svg" alt="ETR Converter logo" width="72" />
+<img src="assets/logo.svg" alt="ETR Converter logo" width="72" align="center"/>
 
 ## Interface preview
 
