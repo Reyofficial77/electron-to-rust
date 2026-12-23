@@ -1,0 +1,11 @@
+node_modules/
+dist/
+target/
+src-tauri/gen/
+*.log
+.DS_Store
+
+fixtures/*-etr/
+
+.etr-test-*
+.etr-frontend-*

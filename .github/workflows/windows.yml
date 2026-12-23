@@ -1,0 +1,54 @@
+name: Windows build
+on:
+  workflow_dispatch:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install frontend dependencies
+        run: npm ci
+      - name: Test conversion engine
+        run: cargo test --locked --manifest-path engine/Cargo.toml
+      - name: Check frontend
+        run: npm run build
+      - name: Generate sample project
+        run: cargo run --manifest-path engine/Cargo.toml --bin etr -- convert fixtures/basic
+      - name: Install generated frontend dependencies
+        run: npm install --prefix fixtures/basic-etr
+      - name: Build generated frontend
+        run: npm run build --prefix fixtures/basic-etr
+      - name: Check generated Rust project
+        run: cargo check --manifest-path fixtures/basic-etr/src-tauri/Cargo.toml
+      - name: Build Windows application
+        run: npm run tauri build
+      - name: Smoke test desktop startup
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath "./src-tauri/target/release/electron-to-tauri.exe" -PassThru
+          try {
+            Start-Sleep -Seconds 8
+            if ($process.HasExited) { throw "Desktop app exited early with code $($process.ExitCode)" }
+          } finally {
+            if (!$process.HasExited) { Stop-Process -Id $process.Id }
+          }
+      - name: Upload portable executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-portable
+          path: src-tauri/target/release/electron-to-tauri.exe
+          if-no-files-found: error
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: src-tauri/target/release/bundle/
+          if-no-files-found: warn
