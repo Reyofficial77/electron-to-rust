@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -6,74 +6,146 @@ import { open } from '@tauri-apps/plugin-dialog';
 import './style.css';
 
 type Report = { name: string; files: number; framework: string; warnings: string[]; features: string[] };
+type IconName = 'folder' | 'link' | 'terminal' | 'arrow' | 'check' | 'alert' | 'chevron' | 'layers';
+const icons: Record<IconName, ReactNode> = {
+  folder: <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>,
+  link: <><path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2"/><path d="M14 11a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2"/></>,
+  terminal: <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m6 0h4"/></>,
+  arrow: <path d="M4 12h15m-6-6 6 6-6 6"/>,
+  check: <path d="m5 12 4 4L19 6"/>,
+  alert: <><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/></>,
+  chevron: <path d="m6 9 6 6 6-6"/>,
+  layers: <><path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5m-18 4 9 5 9-5"/></>
+};
+function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{icons[name]}</svg>;
+}
+function Logo() {
+  return <svg className="brand-mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#245cff"/><path d="m16 20 12 12-12 12m19 0h12" fill="none" stroke="white" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round"/></svg>;
+}
+function explainError(error: string): string {
+  const e = error.toLowerCase();
+  if (e.includes('no electron')) return 'This folder does not look like an Electron project. Choose the folder containing its package.json.';
+  if (e.includes('package.json')) return 'We couldn’t read the project settings. Make sure the selected folder contains a valid package.json.';
+  if (e.includes('index.html')) return 'This project needs an index.html in its root folder for the current converter.';
+  if (e.includes('existing outputs') || e.includes('never overwritten')) return 'A folder with that name already exists. Move or rename it, then try again.';
+  if (e.includes('git could not be started')) return 'Git isn’t available. Install Git and make sure it is on your system PATH.';
+  if (e.includes('git clone failed') || e.includes('https') || e.includes('repository url')) return 'We couldn’t download that repository. Check the public HTTPS repository link and your connection.';
+  if (e.includes('permission') || e.includes('access is denied')) return 'We couldn’t access that folder. Choose a location you can read and write to.';
+  return 'We couldn’t finish this step. Check the output console for details, then try again.';
+}
 function App() {
   const [mode, setMode] = useState<'folder' | 'url'>('folder');
   const [sourceUrl, setSourceUrl] = useState('');
   const [downloadFolder, setDownloadFolder] = useState('');
   const [path, setPath] = useState('');
   const [report, setReport] = useState<Report | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [activity, setActivity] = useState('');
   const [logs, setLogs] = useState<string[]>([]);
   const [result, setResult] = useState('');
   const [error, setError] = useState('');
-  async function chooseDownloadFolder() {
-    try {
-      const selected = await open({ directory: true, multiple: false });
-      if (typeof selected === 'string') setDownloadFolder(selected);
-    } catch (e) { setError(String(e)); }
-  }
-  async function fetchSource() {
-    setBusy(true); setError(''); setReport(null); setResult(''); setPath(''); setLogs([]);
-    try {
-      const downloaded = await invoke<string>('fetch_source', { url: sourceUrl.trim(), parent: downloadFolder });
-      setPath(downloaded);
-      setReport(await invoke<Report>('analyze', { path: downloaded }));
-    } catch (e) { setError(String(e)); } finally { setBusy(false); }
+  const busy = Boolean(activity);
+  function log(message: string) { setLogs(old => [...old, message]); }
+  function fail(e: unknown) { const detail = String(e); setError(explainError(detail)); log('Error: ' + detail); }
+  function reset() { setReport(null); setPath(''); setResult(''); setError(''); setLogs([]); }
+  async function analyze(selected: string) {
+    setPath(selected); setActivity('Analyzing project'); log('Analyzing ' + selected);
+    const info = await invoke<Report>('analyze', { path: selected });
+    setReport(info); log('Analysis complete: ' + info.name);
   }
   async function select() {
     try {
       const selected = await open({ directory: true, multiple: false });
       if (typeof selected !== 'string') return;
-      setPath(selected); setReport(null); setResult(''); setError(''); setLogs([]); setBusy(true);
-      const info = await invoke<Report>('analyze', { path: selected });
-      setReport(info);
-    } catch (e) { setError(String(e)); } finally { setBusy(false); }
+      reset(); await analyze(selected);
+    } catch (e) { fail(e); } finally { setActivity(''); }
+  }
+  async function chooseDownloadFolder() {
+    try {
+      const selected = await open({ directory: true, multiple: false });
+      if (typeof selected === 'string') setDownloadFolder(selected);
+    } catch (e) { fail(e); }
+  }
+  async function fetchSource() {
+    reset(); setActivity('Downloading repository'); log('Downloading public Git repository');
+    try {
+      const downloaded = await invoke<string>('fetch_source', { url: sourceUrl.trim(), parent: downloadFolder });
+      await analyze(downloaded);
+    } catch (e) { fail(e); } finally { setActivity(''); }
   }
   async function start() {
-    setBusy(true); setError(''); setResult(''); setLogs([]);
+    setActivity('Converting project'); setError(''); setResult(''); setLogs(['Starting conversion']);
     let stop: (() => void) | undefined;
     try {
-      stop = await listen<string>('conversion-progress', e => setLogs(old => [...old, e.payload]));
-      setResult(await invoke<string>('convert', { path }));
-    } catch (e) { setError(String(e)); } finally { stop?.(); setBusy(false); }
+      stop = await listen<string>('conversion-progress', e => log(e.payload));
+      const output = await invoke<string>('convert', { path });
+      setResult(output); log('Generated: ' + output);
+    } catch (e) { fail(e); } finally { stop?.(); setActivity(''); }
   }
-  return <main>
-    <header><span className="eyebrow">DESKTOP MIGRATION TOOL</span><h1>Electron → Tauri 2</h1><p>Analyze an Electron project and generate a new Tauri workspace.</p></header>
-    <section><h2>01 / Select project</h2><p>Choose a local project or download a public Git repository.</p>
-      <div className="source-options">
-        <button disabled={busy} aria-pressed={mode === 'folder'} onClick={() => { setMode('folder'); setReport(null); setPath(''); setResult(''); setError(''); }}>Local folder</button>
-        <button disabled={busy} aria-pressed={mode === 'url'} onClick={() => { setMode('url'); setReport(null); setPath(''); setResult(''); setError(''); }}>Git URL</button>
+  async function openOutput() {
+    try { await invoke('open_directory', { path: result }); } catch (e) { fail(e); }
+  }
+  const processSteps = activity === 'Converting project'
+    ? ['Inspect source', 'Copy frontend', 'Generate Tauri project']
+    : activity === 'Downloading repository' ? ['Download repository'] : ['Read project files'];
+  const processIndex = activity === 'Converting project'
+    ? logs.some(l => l.includes('Generating Tauri')) ? 2 : logs.some(l => l.includes('Copying frontend')) ? 1 : 0
+    : 0;
+  const step = result || activity === 'Converting project' ? 3 : report ? 2 : 1;
+  return <div className="app">
+    <header className="topbar">
+      <div className="brand"><Logo/><span>ETR Converter</span><span className="brand-divider"/><span className="brand-context">Workspace</span></div>
+      <span className="version"><span className="status-dot"/> Tauri 2</span>
+    </header>
+    <main className="workspace">
+      <div className="intro enter">
+        <div className="eyebrow"><span className="eyebrow-line"/> CONVERSION WORKSPACE</div>
+        <h1>Convert Electron projects</h1>
+        <p>Move your desktop frontend into a new Tauri 2 workspace.</p>
       </div>
-      {mode === 'folder' ? <button disabled={busy} onClick={select}>Select folder</button> : <>
-        <label htmlFor="source-url">Repository HTTPS URL</label>
-        <input id="source-url" type="url" placeholder="https://github.com/owner/project" value={sourceUrl}
-          disabled={busy} onChange={e => { setSourceUrl(e.target.value); setReport(null); setPath(''); setResult(''); }} />
-        <button disabled={busy} onClick={chooseDownloadFolder}>Choose download folder</button>
-        {downloadFolder && <div className="path">{downloadFolder}</div>}
-        <button disabled={busy || !sourceUrl.trim() || !downloadFolder} onClick={fetchSource}>Download and analyze</button>
-        <p>Requires Git on PATH. GitHub, GitLab, Bitbucket and other HTTPS Git servers are supported.</p>
-      </>}
-      {path && <div className="path">{path}</div>}
-    </section>
-    {report && <section><h2>02 / Compatibility</h2><div className="stats"><span>{report.name}</span><span>{report.framework}</span><span>{report.files} files</span></div>
-      {report.features.length > 0 && <p>Detected: {report.features.join(', ')}</p>}
-      {report.warnings.length > 0 ? <ul>{report.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul> : <p>No migration warnings detected.</p>}
-      <button disabled={busy} onClick={start}>Start conversion</button>
-    </section>}
-    {(busy || logs.length > 0 || result || error) && <section aria-live="polite"><h2>03 / Activity</h2>
-      {busy && <p>Working…</p>}{logs.map((l, i) => <div className="log" key={i}>{l}</div>)}
-      {result && <><p className="success">Generated: {result}</p><button onClick={() => invoke("open_directory", { path: result }).catch(e => setError(String(e)))}>Open output folder</button></>}{error && <p className="error">{error}</p>}
-    </section>}
-  </main>;
+      <nav className="steps enter" aria-label="Conversion progress">
+        {['Select source', 'Review project', 'Convert'].map((label, i) => <div key={label} className={'step ' + (step === i + 1 ? 'current' : step > i + 1 ? 'complete' : '')} aria-current={step === i + 1 ? 'step' : undefined}>
+          <span className="step-number">{step > i + 1 ? <Icon name="check" size={15}/> : '0' + (i + 1)}</span><span>{label}</span>
+        </div>)}
+      </nav>
+      <section className="panel enter">
+        <div className="panel-heading"><div><h2>Project source</h2><p>Choose where your Electron project is located.</p></div><span className="panel-icon"><Icon name="layers" size={21}/></span></div>
+        <div className="source-tabs" aria-label="Source type">
+          <button className={mode === 'folder' ? 'tab selected' : 'tab'} aria-pressed={mode === 'folder'} disabled={busy} onClick={() => { setMode('folder'); reset(); }}><Icon name="folder" size={17}/> Local folder</button>
+          <button className={mode === 'url' ? 'tab selected' : 'tab'} aria-pressed={mode === 'url'} disabled={busy} onClick={() => { setMode('url'); reset(); }}><Icon name="link" size={17}/> Git URL</button>
+        </div>
+        {mode === 'folder' ? <div className="source-box">
+          <div className="source-icon"><Icon name="folder" size={25}/></div>
+          <h3>Select a project folder</h3>
+          <p>Choose the folder containing your package.json.</p>
+          <button className="primary" disabled={busy} onClick={select}>Browse folders <Icon name="arrow" size={17}/></button>
+        </div> : <div className="url-box">
+          <label htmlFor="source-url">Public repository HTTPS URL</label>
+          <input id="source-url" type="url" placeholder="https://github.com/owner/project" value={sourceUrl} disabled={busy} onChange={e => { setSourceUrl(e.target.value); reset(); }}/>
+          <div className="actions"><button className="secondary" disabled={busy} onClick={chooseDownloadFolder}><Icon name="folder" size={17}/> Choose download folder</button>
+            <button className="primary" disabled={busy || !sourceUrl.trim() || !downloadFolder} onClick={fetchSource}>Download and analyze <Icon name="arrow" size={17}/></button></div>
+          <p>Git must be installed and available on PATH.</p>
+        </div>}
+        {(path || (mode === 'url' && downloadFolder)) && <div className="path">{path || downloadFolder}</div>}
+      </section>
+      {report && <section className="panel enter">
+        <div className="panel-heading"><div><h2>Compatibility report</h2><p>Review the findings before starting conversion.</p></div></div>
+        <div className="stats"><span>{report.name}</span><span>{report.framework}</span><span>{report.files} files</span></div>
+        {report.features.length > 0 && <p>Detected features: {report.features.join(', ')}</p>}
+        {report.warnings.length > 0 && <ul className="warnings">{report.warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>}
+        <button className="primary" disabled={busy} onClick={start}>Start conversion <Icon name="arrow" size={17}/></button>
+      </section>}
+      {busy && <div className="activity enter" role="status" aria-live="polite">
+        <div className="activity-heading"><span className="spinner"/><div><strong>{processSteps[processIndex]}</strong><p>Step {processIndex + 1} of {processSteps.length}</p></div><span className="pulse-bars" aria-hidden="true"><i/><i/><i/></span></div>
+        <ol className="process-list">{processSteps.map((label, i) => <li key={label} className={i < processIndex ? 'done' : i === processIndex ? 'active' : ''} aria-current={i === processIndex ? 'step' : undefined}><span>{i < processIndex ? <Icon name="check" size={13}/> : i + 1}</span>{label}</li>)}</ol>
+      </div>}
+      {result && <div className="notice enter" role="status"><Icon name="check"/><div><strong>Conversion complete</strong><p className="path">{result}</p><button className="secondary" onClick={openOutput}>Open output folder</button></div></div>}
+      {error && <div className="notice error enter" role="alert"><Icon name="alert"/><div><strong>Something needs attention</strong><p>{error}</p></div></div>}
+      <details className="console">
+        <summary><span className="console-title"><Icon name="terminal" size={19}/> Output console</span><span className="console-meta">{logs.length ? logs.length + ' events' : 'Hidden'}</span><Icon name="chevron" size={17}/></summary>
+        <pre>{logs.length ? logs.join('\n') : 'No output yet. Processing details will appear here.'}</pre>
+      </details>
+    </main>
+  </div>;
 }
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<App/>);

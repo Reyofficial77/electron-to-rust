@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="690" viewBox="0 0 1000 690" role="img" aria-label="ETR Converter workspace preview">
+<rect width="1000" height="690" fill="#f5f7fb"/>
+<rect width="1000" height="65" fill="#fff"/><path d="M0 64.5H1000" stroke="#dce3ee"/>
+<g font-family="Segoe UI,system-ui,sans-serif" fill="#172238">
+<g transform="translate(30 15) scale(.55)"><rect width="64" height="64" rx="16" fill="#245cff"/><path d="m16 20 12 12-12 12m19 0h12" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></g>
+<text x="76" y="39" font-size="18" font-weight="700">ETR Converter</text><path d="M204 21v23" stroke="#dce3ee"/><text x="220" y="38" font-size="13" fill="#627087">Workspace</text>
+<rect x="896" y="19" width="74" height="27" rx="14" fill="#fff" stroke="#dce3ee"/><circle cx="910" cy="32.5" r="3.5" fill="#245cff"/><text x="920" y="37" font-size="12" fill="#627087">Tauri 2</text>
+<path d="M68 109h22" stroke="#245cff" stroke-width="2"/><text x="99" y="113" font-size="11" font-weight="700" letter-spacing="1.5" fill="#245cff">CONVERSION WORKSPACE</text>
+<text x="68" y="160" font-size="42" font-weight="750" letter-spacing="-2">Convert Electron projects</text>
+<text x="68" y="187" font-size="15" fill="#627087">Move your desktop frontend into a new Tauri 2 workspace.</text>
+<rect x="68" y="215" width="864" height="54" rx="12" fill="#fff" stroke="#dce3ee"/><path d="M80 215h276v54H80q-12 0-12-12v-30q0-12 12-12" fill="#edf2ff"/><path d="M356 215v54m288-54v54" stroke="#dce3ee"/>
+<g font-size="13" font-weight="600"><rect x="83" y="228" width="28" height="28" rx="8" fill="#245cff"/><text x="89" y="246" fill="#fff" font-size="11">01</text><text x="121" y="246" fill="#245cff">Select source</text>
+<rect x="371" y="228" width="28" height="28" rx="8" fill="#fff" stroke="#dce3ee"/><text x="377" y="246" fill="#627087" font-size="11">02</text><text x="409" y="246" fill="#627087">Review project</text>
+<rect x="659" y="228" width="28" height="28" rx="8" fill="#fff" stroke="#dce3ee"/><text x="665" y="246" fill="#627087" font-size="11">03</text><text x="697" y="246" fill="#627087">Convert</text></g>
+<rect x="68" y="291" width="864" height="309" rx="16" fill="#fff" stroke="#dce3ee"/>
+<text x="91" y="325" font-size="21" font-weight="700" letter-spacing="-.7">Project source</text><text x="91" y="348" font-size="14" fill="#627087">Choose where your Electron project is located.</text>
+<rect x="879" y="314" width="35" height="35" rx="10" fill="#edf2ff" stroke="#d6e1ff"/><g stroke="#245cff" fill="none" stroke-width="1.7" stroke-linejoin="round"><path d="m896 320 10 5-10 5-10-5z m-10 10 10 5 10-5"/></g>
+<rect x="91" y="367" width="113" height="35" rx="8" fill="#edf2ff" stroke="#a9bfff"/><text x="125" y="390" font-size="13" font-weight="650" fill="#245cff">Local folder</text>
+<path d="M102 381h7l3 3h7v8h-17z" fill="none" stroke="#245cff" stroke-width="1.7" stroke-linejoin="round"/>
+<rect x="210" y="367" width="96" height="35" rx="8" fill="#fff" stroke="#dce3ee"/><path d="m224 389 7-7m-6 4 3-4a4 4 0 0 1 6 6l-3 3" stroke="#627087" fill="none" stroke-width="1.7" stroke-linecap="round"/><text x="243" y="390" font-size="13" font-weight="600" fill="#627087">Git URL</text>
+<rect x="91" y="417" width="818" height="160" rx="12" fill="#f9fbff" stroke="#aebfdf" stroke-dasharray="5 4"/>
+<rect x="477" y="430" width="46" height="46" rx="11" fill="#edf2ff" stroke="#d6e1ff"/>
+<path d="M489 444h10l4 4h10v14h-24z" fill="none" stroke="#245cff" stroke-width="2" stroke-linejoin="round"/>
+<text x="500" y="496" text-anchor="middle" font-size="17" font-weight="700">Select a project folder</text>
+<text x="500" y="516" text-anchor="middle" font-size="14" fill="#627087">Choose the folder containing your package.json.</text>
+<rect x="426" y="530" width="148" height="34" rx="9" fill="#245cff"/><text x="442" y="552" font-size="14" font-weight="650" fill="#fff">Browse folders</text><path d="M550 547h13m-5-5 5 5-5 5" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+<rect x="68" y="614" width="864" height="52" rx="12" fill="#fff" stroke="#dce3ee"/>
+<rect x="85" y="631" width="20" height="16" rx="3" fill="none" stroke="#245cff" stroke-width="1.7"/><path d="m89 635 3 4-3 4m6 0h5" fill="none" stroke="#245cff" stroke-width="1.5" stroke-linecap="round"/>
+<text x="114" y="645" font-size="14" font-weight="650">Output console</text><text x="865" y="645" font-size="12" fill="#627087">Hidden</text><path d="m906 636 6 6 6-6" fill="none" stroke="#627087" stroke-width="1.7"/>
+</g></svg>

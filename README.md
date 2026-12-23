@@ -1,5 +1,11 @@
 # Electron to Tauri Converter
 
+<img src="assets/logo.svg" alt="ETR Converter logo" width="72" />
+
+## Interface preview
+
+![ETR Converter interface preview](docs/ui-preview.svg)
+
 A Tauri 2 desktop tool that scans an Electron project and generates a sibling `{name}-etr` project. The original is never modified.
 
 ## Development
