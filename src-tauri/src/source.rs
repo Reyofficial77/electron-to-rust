@@ -1,7 +1,8 @@
 use std::{fs, path::PathBuf, process::Command};
+use tauri::{AppHandle, Emitter};
 
 #[tauri::command]
-pub async fn fetch_source(url: String, parent: String) -> Result<String, String> {
+pub async fn fetch_source(app: AppHandle, url: String, parent: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let name = etr_engine::source_url::repository_name(&url)?;
         let parent = PathBuf::from(parent).canonicalize().map_err(|e| format!("Invalid download folder: {e}"))?;
@@ -23,6 +24,8 @@ pub async fn fetch_source(url: String, parent: String) -> Result<String, String>
                 use std::os::windows::process::CommandExt;
                 git.creation_flags(0x08000000);
             }
+            let args = git.get_args().map(|arg| format!("{:?}", arg)).collect::<Vec<_>>().join(" ");
+            let _ = app.emit("conversion-progress", format!("git {args}"));
             let output = git.output().map_err(|e| format!("Git could not be started. Install Git and add it to PATH. {e}"))?;
             if !output.status.success() {
                 let message: String = String::from_utf8_lossy(&output.stderr).chars().take(1500).collect();

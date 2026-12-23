@@ -161,19 +161,24 @@ fn simple_bridge(root: &Path, files: &[PathBuf]) -> Option<(String, Vec<(String,
 }
 
 fn generate(root: &Path, out: &Path, report: &Report, emit: &mut impl FnMut(&str)) -> Result<(), String> {
+    macro_rules! write_logged {
+        ($root:expr, $path:expr, $content:expr) => {{
+            emit(&format!("[fs::write] {}", $root.join($path).display()));
+            write($root, $path, $content)
+        }};
+    }
     let mut files = Vec::new();
     walk(root, Path::new(""), &mut files, 0)?;
     let bridge = simple_bridge(root, &files);
-    emit("Copying frontend files");
     for file in files {
         let name = file.file_name().and_then(|x| x.to_str()).unwrap_or("");
         if (electron_file(&file) && fs::read_to_string(root.join(&file)).map(|text| text.contains("electron") || text.contains("contextBridge") || text.contains("ipcRenderer")).unwrap_or(false)) || file.components().any(|c| c.as_os_str() == "electron") ||
           matches!(name, "package.json" | "package-lock.json" | "yarn.lock" | "pnpm-lock.yaml" | "bun.lockb") { continue; }
         let dest = out.join(&file);
         if let Some(p) = dest.parent() { fs::create_dir_all(p).map_err(|e| e.to_string())?; }
+        emit(&format!("[fs::copy] {} -> {}", root.join(&file).display(), dest.display()));
         fs::copy(root.join(&file), dest).map_err(|e| format!("Copy {}: {e}", file.display()))?;
     }
-    emit("Generating Tauri 2 configuration");
     let mut pkg = package(root)?;
     let obj = pkg.as_object_mut().ok_or("package.json must be an object")?;
     if bridge.is_some() {
@@ -194,15 +199,15 @@ fn generate(root: &Path, out: &Path, report: &Report, emit: &mut impl FnMut(&str
     let dev = obj.get_mut("devDependencies").unwrap().as_object_mut().unwrap();
     dev.entry("vite").or_insert(json!("^6.0.0"));
     dev.insert("@tauri-apps/cli".into(), json!("^2.0.0"));
-    write(out, "package.json", serde_json::to_string_pretty(&pkg).map_err(|e| e.to_string())?)?;
+    write_logged!(out, "package.json", serde_json::to_string_pretty(&pkg).map_err(|e| e.to_string())?)?;
     let config = json!({"$schema":"https://schema.tauri.app/config/2","productName":report.name,"version":"0.1.0","identifier":format!("dev.etr.{}", slug(&report.name)),
         "build":{"beforeDevCommand":"npm run dev","devUrl":"http://127.0.0.1:5173","beforeBuildCommand":"npm run build","frontendDist":"../dist"},
         "app":{"windows":[{"title":report.window.title.as_deref().unwrap_or(&report.name),"width":report.window.width.unwrap_or(1000),"height":report.window.height.unwrap_or(720)}],"security":{"csp":"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src ipc: http://ipc.localhost"}},
         "bundle":{"active":true,"targets":"all","icon":["icons/icon.png","icons/icon.ico"]}});
-    write(out, "src-tauri/tauri.conf.json", serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?)?;
-    write(out, "src-tauri/Cargo.toml", "[package]\nname = \"etr-generated\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\nname = \"etr_generated_lib\"\ncrate-type = [\"staticlib\", \"cdylib\", \"rlib\"]\n\n[build-dependencies]\ntauri-build = { version = \"2\", features = [] }\n\n[dependencies]\ntauri = { version = \"2\", features = [] }\nserde_json = \"1\"\n")?;
-    write(out, "src-tauri/build.rs", "fn main() { tauri_build::build() }\n")?;
-    write(out, "src-tauri/src/main.rs", "#![cfg_attr(not(debug_assertions), windows_subsystem = \"windows\")]\nfn main() { etr_generated_lib::run(); }\n")?;
+    write_logged!(out, "src-tauri/tauri.conf.json", serde_json::to_string_pretty(&config).map_err(|e| e.to_string())?)?;
+    write_logged!(out, "src-tauri/Cargo.toml", "[package]\nname = \"etr-generated\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[lib]\nname = \"etr_generated_lib\"\ncrate-type = [\"staticlib\", \"cdylib\", \"rlib\"]\n\n[build-dependencies]\ntauri-build = { version = \"2\", features = [] }\n\n[dependencies]\ntauri = { version = \"2\", features = [] }\nserde_json = \"1\"\n")?;
+    write_logged!(out, "src-tauri/build.rs", "fn main() { tauri_build::build() }\n")?;
+    write_logged!(out, "src-tauri/src/main.rs", "#![cfg_attr(not(debug_assertions), windows_subsystem = \"windows\")]\nfn main() { etr_generated_lib::run(); }\n")?;
     let mut rust = String::new();
     if let Some((name, methods, values)) = &bridge {
         for (channel, value) in values {
@@ -216,31 +221,31 @@ fn generate(root: &Path, out: &Path, report: &Report, emit: &mut impl FnMut(&str
             js.push_str(&format!("  {method:?}: () => invoke(\"etr_cmd_{channel}\"),\n"));
         }
         js.push_str("};\n");
-        write(out, "etr-bridge.js", js)?;
+        write_logged!(out, "etr-bridge.js", js)?;
         let html = fs::read_to_string(out.join("index.html")).map_err(|e| e.to_string())?;
         let script = "<script type=\"module\" src=\"/etr-bridge.js\"></script>";
         let html = if let Some(i) = html.find("<head>") { let end = i + 6; format!("{}{script}{}", &html[..end], &html[end..]) } else { format!("{script}{html}") };
-        write(out, "index.html", html)?;
+        write_logged!(out, "index.html", html)?;
     } else {
         rust.push_str("#[cfg_attr(mobile, tauri::mobile_entry_point)]\npub fn run() { tauri::Builder::default().run(tauri::generate_context!()).expect(\"error running app\"); }\n");
     }
-    write(out, "src-tauri/src/lib.rs", rust)?;
-    write(out, "src-tauri/capabilities/default.json", "{\"identifier\":\"default\",\"windows\":[\"main\"],\"permissions\":[\"core:default\"]}")?;
-    write(out, ".github/workflows/build-windows.yml", include_str!("../templates/build-windows.yml"))?;
-    write(out, ".gitignore", "node_modules/\ndist/\nsrc-tauri/target/\nsrc-tauri/gen/\n")?;
-    write(out, "src-tauri/icons/icon.png", include_bytes!("../../src-tauri/icons/icon.png"))?;
-    write(out, "src-tauri/icons/icon.ico", include_bytes!("../../src-tauri/icons/icon.ico"))?;
+    write_logged!(out, "src-tauri/src/lib.rs", rust)?;
+    write_logged!(out, "src-tauri/capabilities/default.json", "{\"identifier\":\"default\",\"windows\":[\"main\"],\"permissions\":[\"core:default\"]}")?;
+    write_logged!(out, ".github/workflows/build-windows.yml", include_str!("../templates/build-windows.yml"))?;
+    write_logged!(out, ".gitignore", "node_modules/\ndist/\nsrc-tauri/target/\nsrc-tauri/gen/\n")?;
+    write_logged!(out, "src-tauri/icons/icon.png", include_bytes!("../../src-tauri/icons/icon.png"))?;
+    write_logged!(out, "src-tauri/icons/icon.ico", include_bytes!("../../src-tauri/icons/icon.ico"))?;
     let mut text = format!("# Migration report\n\nSource: {}\n\nFrontend: {}\n\n## Review required\n\n", report.name, report.framework);
     if bridge.is_some() { text.push_str("- A simple constant IPC bridge was migrated to Tauri commands. Verify its behavior.\n"); }
     for warning in &report.warnings { text.push_str(&format!("- {warning}\n")); }
     text.push_str("\nRun npm install, then npm run tauri dev. Port Electron APIs before relying on this app.\n");
     text.push_str("\n## Windows builds\n\nCommit this project to a GitHub repository and run Actions → Build Windows executable. The workflow uploads the portable executable and installers as artifacts. Review and port Electron APIs before relying on the build.\n");
-    write(out, "MIGRATION.md", text)?;
+    write_logged!(out, "MIGRATION.md", text)?;
     Ok(())
 }
 pub fn convert(root: &Path, mut emit: impl FnMut(&str)) -> Result<PathBuf, String> {
     let root = fs::canonicalize(root).map_err(|e| e.to_string())?;
-    emit("Analyzing source project");
+    emit(&format!("[etr_engine::analyze] {}", root.display()));
     let report = analyze(&root)?;
     if !root.join("index.html").is_file() { return Err("A root index.html is required for conversion".into()); }
     let parent = root.parent().ok_or("Cannot convert a filesystem root")?;
@@ -250,7 +255,6 @@ pub fn convert(root: &Path, mut emit: impl FnMut(&str)) -> Result<PathBuf, Strin
         let _ = fs::remove_dir_all(&out);
         return Err(error);
     }
-    emit("Conversion complete. Review MIGRATION.md before building.");
     Ok(out)
 }
 

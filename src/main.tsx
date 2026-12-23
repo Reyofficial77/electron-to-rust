@@ -1,4 +1,4 @@
-import React, { useState, type ReactNode } from 'react';
+import React, { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -6,7 +6,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import './style.css';
 
 type Report = { name: string; files: number; framework: string; warnings: string[]; features: string[] };
-type IconName = 'folder' | 'link' | 'terminal' | 'arrow' | 'check' | 'alert' | 'chevron' | 'layers';
+type IconName = 'folder' | 'link' | 'terminal' | 'arrow' | 'check' | 'alert' | 'chevron' | 'layers' | 'sun' | 'moon' | 'system';
 const icons: Record<IconName, ReactNode> = {
   folder: <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>,
   link: <><path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2"/><path d="M14 11a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2"/></>,
@@ -15,6 +15,9 @@ const icons: Record<IconName, ReactNode> = {
   check: <path d="m5 12 4 4L19 6"/>,
   alert: <><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/></>,
   chevron: <path d="m6 9 6 6 6-6"/>,
+  sun: <><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"/></>,
+  moon: <path d="M20 15a8 8 0 0 1-11-11 8.5 8.5 0 1 0 11 11z"/>,
+  system: <><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/></>,
   layers: <><path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5m-18 4 9 5 9-5"/></>
 };
 function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
@@ -34,7 +37,27 @@ function explainError(error: string): string {
   if (e.includes('permission') || e.includes('access is denied')) return 'We couldn’t access that folder. Choose a location you can read and write to.';
   return 'We couldn’t finish this step. Check the output console for details, then try again.';
 }
+type Theme = 'system' | 'light' | 'dark';
+function savedTheme(): Theme {
+  try {
+    const value = localStorage.getItem('etr-theme');
+    return value === 'light' || value === 'dark' ? value : 'system';
+  } catch { return 'system'; }
+}
 function App() {
+  const [theme, setTheme] = useState<Theme>(savedTheme);
+  const [systemDark, setSystemDark] = useState(() => window.matchMedia('(prefers-color-scheme: dark)').matches);
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const update = () => setSystemDark(media.matches);
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  useLayoutEffect(() => {
+    document.documentElement.dataset.theme = theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
+    try { localStorage.setItem('etr-theme', theme); } catch { /* Storage may be unavailable. */ }
+  }, [theme, systemDark]);
   const [mode, setMode] = useState<'folder' | 'url'>('folder');
   const [sourceUrl, setSourceUrl] = useState('');
   const [downloadFolder, setDownloadFolder] = useState('');
@@ -45,13 +68,13 @@ function App() {
   const [result, setResult] = useState('');
   const [error, setError] = useState('');
   const busy = Boolean(activity);
-  function log(message: string) { setLogs(old => [...old, message]); }
+  function log(message: string) { setLogs(old => [...old.slice(-1999), message]); }
   function fail(e: unknown) { const detail = String(e); setError(explainError(detail)); log('Error: ' + detail); }
   function reset() { setReport(null); setPath(''); setResult(''); setError(''); setLogs([]); }
   async function analyze(selected: string) {
-    setPath(selected); setActivity('Analyzing project'); log('Analyzing ' + selected);
+    setPath(selected); setActivity('Analyzing project'); log('[tauri::invoke] analyze ' + selected);
     const info = await invoke<Report>('analyze', { path: selected });
-    setReport(info); log('Analysis complete: ' + info.name);
+    setReport(info);
   }
   async function select() {
     try {
@@ -67,19 +90,22 @@ function App() {
     } catch (e) { fail(e); }
   }
   async function fetchSource() {
-    reset(); setActivity('Downloading repository'); log('Downloading public Git repository');
+    reset(); setActivity('Downloading repository');
+    setLogs(['[tauri::invoke] fetch_source ' + sourceUrl.trim()]);
+    let stop: (() => void) | undefined;
     try {
+      stop = await listen<string>('conversion-progress', e => log(e.payload));
       const downloaded = await invoke<string>('fetch_source', { url: sourceUrl.trim(), parent: downloadFolder });
       await analyze(downloaded);
-    } catch (e) { fail(e); } finally { setActivity(''); }
+    } catch (e) { fail(e); } finally { stop?.(); setActivity(''); }
   }
   async function start() {
-    setActivity('Converting project'); setError(''); setResult(''); setLogs(['Starting conversion']);
+    setActivity('Converting project'); setError(''); setResult(''); setLogs(['[tauri::invoke] convert ' + path]);
     let stop: (() => void) | undefined;
     try {
       stop = await listen<string>('conversion-progress', e => log(e.payload));
       const output = await invoke<string>('convert', { path });
-      setResult(output); log('Generated: ' + output);
+      setResult(output);
     } catch (e) { fail(e); } finally { stop?.(); setActivity(''); }
   }
   async function openOutput() {
@@ -89,13 +115,20 @@ function App() {
     ? ['Inspect source', 'Copy frontend', 'Generate Tauri project']
     : activity === 'Downloading repository' ? ['Download repository'] : ['Read project files'];
   const processIndex = activity === 'Converting project'
-    ? logs.some(l => l.includes('Generating Tauri')) ? 2 : logs.some(l => l.includes('Copying frontend')) ? 1 : 0
+    ? logs.some(l => l.startsWith('[fs::write]')) ? 2 : logs.some(l => l.startsWith('[fs::copy]')) ? 1 : 0
     : 0;
   const step = result || activity === 'Converting project' ? 3 : report ? 2 : 1;
   return <div className="app">
     <header className="topbar">
       <div className="brand"><Logo/><span>ETR Converter</span><span className="brand-divider"/><span className="brand-context">Workspace</span></div>
-      <span className="version"><span className="status-dot"/> Tauri 2</span>
+      <div className="header-controls">
+        <div className="theme-switch" role="group" aria-label="Color theme">
+          {(['system', 'light', 'dark'] as const).map(value => <button key={value} type="button" aria-pressed={theme === value} onClick={() => setTheme(value)}>
+            <Icon name={value === 'light' ? 'sun' : value === 'dark' ? 'moon' : 'system'} size={16}/>{value[0].toUpperCase() + value.slice(1)}
+          </button>)}
+        </div>
+        <span className="version"><span className="status-dot"/> Tauri 2</span>
+      </div>
     </header>
     <main className="workspace">
       <div className="intro enter">
@@ -143,7 +176,7 @@ function App() {
       {error && <div className="notice error enter" role="alert"><Icon name="alert"/><div><strong>Something needs attention</strong><p>{error}</p></div></div>}
       <details className="console">
         <summary><span className="console-title"><Icon name="terminal" size={19}/> Output console</span><span className="console-meta">{logs.length ? logs.length + ' events' : 'Hidden'}</span><Icon name="chevron" size={17}/></summary>
-        <pre>{logs.length ? logs.join('\n') : 'No output yet. Processing details will appear here.'}</pre>
+        <pre>{logs.length ? logs.join('\n') : 'No commands have run yet.'}</pre>
       </details>
     </main>
   </div>;
